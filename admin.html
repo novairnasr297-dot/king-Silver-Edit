@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>إدارة King Silver</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:Tahoma,sans-serif;max-width:480px;margin:auto;padding:16px}
+input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:5px 0}
+li{display:flex;gap:8px;align-items:center;border-bottom:1px solid #8886;padding:6px 0}
+li span{flex:1}li button{width:auto}ul{padding:0}
+</style>
+</head>
+<body>
+<h1>إدارة King Silver</h1>
+<a href="index.html">افتح الستور</a>
+<p id="msg" role="status"></p>
+<section id="login">
+<input id="email" type="email" placeholder="الإيميل">
+<input id="pass" type="password" placeholder="الباسورد">
+<button id="in">دخول</button>
+</section>
+<section id="panel" hidden>
+<input id="name" placeholder="اسم المنتج">
+<select id="cat"><option>خواتم</option><option>انسيالات</option><option>إكسسوارات</option></select>
+<input id="price" type="number" min="0" placeholder="السعر بالجنيه">
+<input id="file" type="file" accept="image/*">
+<button id="save">ضيف المنتج</button>
+<ul id="list"></ul>
+<button id="out">خروج</button>
+</section>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const say = t => $("msg").textContent = t;
+async function show(){
+  const {data:{session}} = await db.auth.getSession();
+  $("login").hidden = !!session;
+  $("panel").hidden = !session;
+  if(session) load();
+}
+async function load(){
+  const {data, error} = await db.from("products").select().order("id",{ascending:false});
+  if(error) return say("تعذر تحميل المنتجات: " + error.message);
+  $("list").replaceChildren(...data.map(p => {
+    const li = document.createElement("li"), s = document.createElement("span");
+    s.textContent = `${p.name} - ${p.price} جنيه`;
+    const edit = document.createElement("button"), del = document.createElement("button");
+    edit.textContent = "السعر"; del.textContent = "مسح";
+    edit.onclick = async () => {
+      const v = prompt("السعر الجديد", p.price);
+      if(v === null || v.trim() === "" || !(Number(v) >= 0)) return;
+      const r = await db.from("products").update({price:Number(v)}).eq("id",p.id).select();
+      say(r.error || !r.data.length ? "السعر ما اتعدلش" : "السعر اتعدل"); load();
+    };
+    del.onclick = async () => {
+      if(!confirm("تمسح " + p.name + "؟")) return;
+      const r = await db.from("products").delete().eq("id",p.id).select();
+      say(r.error || !r.data.length ? "المنتج ما اتمسحش" : "المنتج اتمسح"); load();
+    };
+    li.append(s, edit, del);
+    return li;
+  }));
+}
+$("in").onclick = async () => {
+  const {error} = await db.auth.signInWithPassword({email:$("email").value, password:$("pass").value});
+  say(error ? "الإيميل أو الباسورد غلط" : ""); show();
+};
+$("out").onclick = async () => { await db.auth.signOut(); show(); };
+$("save").onclick = async () => {
+  const name = $("name").value.trim(), price = $("price").value, f = $("file").files[0];
+  if(!name || price === "") return say("اكتب الاسم والسعر");
+  $("save").disabled = true; say("بيترفع...");
+  let image = "", error = null;
+  if(f){
+    const path = Date.now() + "." + f.name.split(".").pop();
+    ({error} = await db.storage.from("products").upload(path, f));
+    if(!error) image = db.storage.from("products").getPublicUrl(path).data.publicUrl;
+  }
+  if(!error) ({error} = await db.from("products").insert({name, price:Number(price), category:$("cat").value, image}));
+  $("save").disabled = false;
+  if(error) return say("المنتج ما اتضافش: " + error.message);
+  $("name").value = $("price").value = $("file").value = "";
+  say("المنتج اتضاف"); load();
+};
+show();
+</script>
+</body>
+</html>
